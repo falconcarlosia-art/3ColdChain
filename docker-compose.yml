@@ -1,0 +1,79 @@
+version: '3.8'
+
+services:
+  postgres:
+    image: timescale/timescaledb:latest-pg15
+    container_name: coldchain_db
+    environment:
+      POSTGRES_DB: coldchain
+      POSTGRES_USER: coldchain
+      POSTGRES_PASSWORD: coldchain_secret
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./db/init:/docker-entrypoint-initdb.d
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U coldchain -d coldchain"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  mosquitto:
+    image: eclipse-mosquitto:2
+    container_name: coldchain_mqtt
+    ports:
+      - "1884:1883"
+      - "9002:9001"
+    volumes:
+      - ./mosquitto/config:/mosquitto/config
+      - mosquitto_data:/mosquitto/data
+      - mosquitto_logs:/mosquitto/log
+
+  backend:
+    build: ./backend
+    container_name: coldchain_backend
+    environment:
+      NODE_ENV: development
+      PORT: 3001
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: coldchain
+      DB_USER: coldchain
+      DB_PASSWORD: coldchain_secret
+      MQTT_BROKER: mqtt://mosquitto:1883
+      JWT_SECRET: coldchain_jwt_secret_2024
+    ports:
+      - "3001:3001"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mosquitto:
+        condition: service_started
+    volumes:
+      - ./backend/src:/app/src
+
+  frontend:
+    build: ./frontend
+    container_name: coldchain_frontend
+    ports:
+      - "3000:80"
+    depends_on:
+      - backend
+
+  simulator:
+    build: ./simulator
+    container_name: coldchain_simulator
+    environment:
+      MQTT_BROKER: mqtt://mosquitto:1883
+      SIMULATION_SPEED: "1"
+    depends_on:
+      - mosquitto
+      - backend
+    volumes:
+      - ./simulator/src:/app/src
+
+volumes:
+  postgres_data:
+  mosquitto_data:
+  mosquitto_logs:
